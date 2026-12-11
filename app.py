@@ -5,17 +5,18 @@ import html
 
 import streamlit as st
 from docx import Document
-from docx.shared import Inches
+from docx.shared import Inches, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import (
-    SimpleDocTemplate,
-    Paragraph,
-    Spacer,
-)
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+
+NAVY = RGBColor(23, 54, 93)
+PDF_NAVY = colors.HexColor("#17365D")
+
 
 st.set_page_config(
     page_title="ClearDraft Document Generator",
@@ -23,23 +24,37 @@ st.set_page_config(
     layout="centered",
 )
 
+
 def create_word(title, subtitle, prepared_by, content):
     document = Document()
-
     section = document.sections[0]
     section.top_margin = Inches(0.75)
     section.bottom_margin = Inches(0.75)
 
-    document.add_heading(title, level=0)
+    heading = document.add_paragraph()
+    heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    heading.paragraph_format.space_after = Pt(18)
+
+    run = heading.add_run(title)
+    run.bold = True
+    run.font.name = "Arial"
+    run.font.size = Pt(26)
+    run.font.color.rgb = NAVY
+    run.font.underline = False
 
     if subtitle.strip():
-        paragraph = document.add_paragraph(subtitle)
-        paragraph.style = "Subtitle"
+        sub = document.add_paragraph()
+        sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        sub_run = sub.add_run(subtitle.strip())
+        sub_run.font.name = "Arial"
+        sub_run.font.size = Pt(13)
+        sub_run.font.color.rgb = NAVY
+        sub_run.font.underline = False
 
     if prepared_by.strip():
-        document.add_paragraph(
-            f"Prepared by: {prepared_by}"
-        )
+        p = document.add_paragraph()
+        p.add_run("Prepared by: ").bold = True
+        p.add_run(prepared_by.strip())
 
     document.add_paragraph("")
 
@@ -67,29 +82,41 @@ def create_pdf(title, subtitle, prepared_by, content):
     styles = getSampleStyleSheet()
 
     title_style = ParagraphStyle(
-        "DocumentTitle",
+        "ClearDraftTitle",
         parent=styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=26,
+        leading=32,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#17365D"),
-        spaceAfter=14,
+        textColor=PDF_NAVY,
+        underline=False,
+        spaceAfter=18,
+    )
+
+    subtitle_style = ParagraphStyle(
+        "ClearDraftSubtitle",
+        parent=styles["Heading2"],
+        fontName="Helvetica",
+        fontSize=13,
+        leading=18,
+        alignment=TA_CENTER,
+        textColor=PDF_NAVY,
+        underline=False,
+        spaceAfter=12,
     )
 
     story = [Paragraph(html.escape(title), title_style)]
 
     if subtitle.strip():
         story.append(
-            Paragraph(
-                html.escape(subtitle),
-                styles["Heading2"],
-            )
+            Paragraph(html.escape(subtitle.strip()), subtitle_style)
         )
-        story.append(Spacer(1, 8))
 
     if prepared_by.strip():
         story.append(
             Paragraph(
                 "<b>Prepared by:</b> "
-                + html.escape(prepared_by),
+                + html.escape(prepared_by.strip()),
                 styles["Normal"],
             )
         )
@@ -99,9 +126,7 @@ def create_pdf(title, subtitle, prepared_by, content):
         if block.strip():
             safe_text = html.escape(block.strip())
             safe_text = safe_text.replace("\n", "<br/>")
-            story.append(
-                Paragraph(safe_text, styles["BodyText"])
-            )
+            story.append(Paragraph(safe_text, styles["BodyText"]))
             story.append(Spacer(1, 10))
 
     pdf.build(story)
@@ -121,15 +146,8 @@ with st.form("document_form"):
         "Document title",
         value="My Document",
     )
-
-    subtitle = st.text_input(
-        "Subtitle (optional)",
-    )
-
-    prepared_by = st.text_input(
-        "Prepared by (optional)",
-    )
-
+    subtitle = st.text_input("Subtitle (optional)")
+    prepared_by = st.text_input("Prepared by (optional)")
     content = st.text_area(
         "Document content",
         height=300,
@@ -138,7 +156,6 @@ with st.form("document_form"):
             "Leave a blank line between paragraphs."
         ),
     )
-
     submitted = st.form_submit_button(
         "Generate documents",
         type="primary",
@@ -159,12 +176,8 @@ if submitted:
             )
             st.session_state["document_title"] = title.strip()
             st.success("Your documents are ready to download!")
-
         except Exception as error:
-            st.error(
-                "The documents could not be generated. "
-                "Please try again."
-            )
+            st.error("The documents could not be generated.")
             st.exception(error)
 
 if "word_file" in st.session_state:
