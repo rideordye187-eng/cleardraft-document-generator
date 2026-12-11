@@ -1,84 +1,197 @@
-st.set_page_config(page_title="ClearDraft", page_icon="📝")
+
+import io
+import re
+import html
+
+import streamlit as st
+from docx import Document
+from docx.shared import Inches
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+)
+
+st.set_page_config(
+    page_title="ClearDraft Document Generator",
+    page_icon="📄",
+    layout="centered",
+)
+
+def create_word(title, subtitle, prepared_by, content):
+    document = Document()
+
+    section = document.sections[0]
+    section.top_margin = Inches(0.75)
+    section.bottom_margin = Inches(0.75)
+
+    document.add_heading(title, level=0)
+
+    if subtitle.strip():
+        paragraph = document.add_paragraph(subtitle)
+        paragraph.style = "Subtitle"
+
+    if prepared_by.strip():
+        document.add_paragraph(
+            f"Prepared by: {prepared_by}"
+        )
+
+    document.add_paragraph("")
+
+    for block in content.split("\n\n"):
+        if block.strip():
+            document.add_paragraph(block.strip())
+
+    output = io.BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
+def create_pdf(title, subtitle, prepared_by, content):
+    output = io.BytesIO()
+
+    pdf = SimpleDocTemplate(
+        output,
+        pagesize=A4,
+        rightMargin=22 * mm,
+        leftMargin=22 * mm,
+        topMargin=22 * mm,
+        bottomMargin=22 * mm,
+    )
+
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "DocumentTitle",
+        parent=styles["Title"],
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#17365D"),
+        spaceAfter=14,
+    )
+
+    story = [Paragraph(html.escape(title), title_style)]
+
+    if subtitle.strip():
+        story.append(
+            Paragraph(
+                html.escape(subtitle),
+                styles["Heading2"],
+            )
+        )
+        story.append(Spacer(1, 8))
+
+    if prepared_by.strip():
+        story.append(
+            Paragraph(
+                "<b>Prepared by:</b> "
+                + html.escape(prepared_by),
+                styles["Normal"],
+            )
+        )
+        story.append(Spacer(1, 12))
+
+    for block in content.split("\n\n"):
+        if block.strip():
+            safe_text = html.escape(block.strip())
+            safe_text = safe_text.replace("\n", "<br/>")
+            story.append(
+                Paragraph(safe_text, styles["BodyText"])
+            )
+            story.append(Spacer(1, 10))
+
+    pdf.build(story)
+    return output.getvalue()
+
+
 st.title("ClearDraft")
-st.subheader("Professional Document Generator")
-st.write("Create a Word document and PDF from your information.")
+st.subheader("Document Generator")
 
-title = st.text_input("Document title", "My Document")
-subtitle = st.text_input("Subtitle (optional)")
-prepared_by = st.text_input("Prepared by (optional)")
-content = st.text_area("Document content", height=250,
-placeholder="Write your document here...")
-
-def make_word(title, subtitle, prepared_by, content):
-doc = Document()
-doc.add_heading(title or "My Document", 0)
-if subtitle:
-doc.add_paragraph(subtitle)
-if prepared_by:
-doc.add_paragraph("Prepared by: " + prepared_by)
-for paragraph in content.splitlines():
-if paragraph.strip():
-doc.add_paragraph(paragraph)
-output = io.BytesIO()
-doc.save(output)
-return output.getvalue()
-
-def make_pdf(title, subtitle, prepared_by, content):
-output = io.BytesIO()
-pdf = SimpleDocTemplate(
-output, pagesize=A4,
-rightMargin=20*mm, leftMargin=20*mm,
-topMargin=20*mm, bottomMargin=20*mm
+st.write(
+    "Create professional documents and download them "
+    "as Microsoft Word or PDF files."
 )
-styles = getSampleStyleSheet()
-story = [Paragraph(escape(title or "My Document"), styles["Title"])]
-if subtitle:
-story.append(Paragraph(escape(subtitle), styles["Normal"]))
-story.append(Spacer(1, 10))
-if prepared_by:
-story.append(Paragraph(
-escape("Prepared by: " + prepared_by), styles["Normal"]))
-story.append(Spacer(1, 10))
-for paragraph in content.splitlines():
-if paragraph.strip():
-story.append(Paragraph(
-escape(paragraph), styles["BodyText"]))
-story.append(Spacer(1, 6))
-pdf.build(story)
-return output.getvalue()
 
-if st.button("Generate my documents"):
-if not title.strip() or not content.strip():
-st.error("Please enter a title and some document content.")
-else:
-try:
-word_file = make_word(title, subtitle, prepared_by, content)
-pdf_file = make_pdf(title, subtitle, prepared_by, content)
+with st.form("document_form"):
+    title = st.text_input(
+        "Document title",
+        value="My Document",
+    )
 
-# Basic structural checks
-reopened = Document(io.BytesIO(word_file))
-word_ok = bool(reopened.paragraphs)
-pdf_ok = pdf_file.startswith(b"%PDF")
+    subtitle = st.text_input(
+        "Subtitle (optional)",
+    )
 
-st.subheader("File checks")
-st.write("Word file check:", "PASS" if word_ok else "CHECK")
-st.write("PDF file check:", "PASS" if pdf_ok else "CHECK")
-st.caption("These checks do not guarantee perfect page layout.")
+    prepared_by = st.text_input(
+        "Prepared by (optional)",
+    )
 
-st.download_button(
-"Download Word document",
-data=word_file,
-file_name="cleardraft_document.docx",
-mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
-st.download_button(
-"Download PDF",
-data=pdf_file,
-file_name="cleardraft_document.pdf",
-mime="application/pdf"
-)
-except Exception as error:
-st.error("Document generation failed.")
-st.exception(error)
+    content = st.text_area(
+        "Document content",
+        height=300,
+        placeholder=(
+            "Write or paste your document content here. "
+            "Leave a blank line between paragraphs."
+        ),
+    )
 
-st.caption("Prototype version — review documents before using them.")
+    submitted = st.form_submit_button(
+        "Generate documents",
+        type="primary",
+    )
+
+if submitted:
+    if not title.strip():
+        st.error("Please enter a document title.")
+    elif not content.strip():
+        st.error("Please enter some document content.")
+    else:
+        try:
+            st.session_state["word_file"] = create_word(
+                title, subtitle, prepared_by, content
+            )
+            st.session_state["pdf_file"] = create_pdf(
+                title, subtitle, prepared_by, content
+            )
+            st.session_state["document_title"] = title.strip()
+            st.success("Your documents are ready to download!")
+
+        except Exception as error:
+            st.error(
+                "The documents could not be generated. "
+                "Please try again."
+            )
+            st.exception(error)
+
+if "word_file" in st.session_state:
+    safe_name = re.sub(
+        r"[^A-Za-z0-9_-]+",
+        "_",
+        st.session_state["document_title"],
+    ).strip("_") or "document"
+
+    st.download_button(
+        "Download Word document (.docx)",
+        data=st.session_state["word_file"],
+        file_name=f"{safe_name}.docx",
+        mime=(
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        ),
+        use_container_width=True,
+    )
+
+    st.download_button(
+        "Download PDF document",
+        data=st.session_state["pdf_file"],
+        file_name=f"{safe_name}.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+    )
+
+st.divider()
+st.caption("ClearDraft — simple, practical document creation.")
